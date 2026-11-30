@@ -129,4 +129,36 @@ namespace CSE377.RTS.AI
         public int actions_count;
         public string reason;
     }
+
+    [Serializable]
+    public class LayaHeadDecision
+    {
+        public string action;
+        public string reason;
+    }
+
+    [Serializable]
+    public class LayaFactorizedDecision
+    {
+        public LayaHeadDecision production;
+        public LayaHeadDecision workers;
+        public LayaHeadDecision army;
+    }
+
+    [Serializable]
+    public class LayaRequest
+    {
+        public AiSafeSnapshot snapshot;
+    }
+
+    [Serializable]
+    public class LayaResponse
+    {
+        public string layer;
+        public float latency_ms;
+        public int memory_size;
+        public int k_neighbors;
+        public LayaFactorizedDecision decision;
+        public RTSActionPlan action_plan;
+    }
 }

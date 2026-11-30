@@ -23,6 +23,7 @@ namespace CSE377.RTS.AI
         private string _questionInput = "I see enemy cavalry near NorthGate. How should I defend and what can I afford?";
         private bool _isLoading;
         private string _statusLine = "Ready. Start FastAPI gateway on port 8000.";
+        private LayaResponse _lastLaya;
         private AiGatewayResponse _lastResponse;
         private RTSActionPlan _pendingPlan;
         private Vector2 _scrollPos;
@@ -37,7 +38,44 @@ namespace CSE377.RTS.AI
         {
             if (_isLoading || string.IsNullOrWhiteSpace(question)) return;
             _questionInput = question;
+            // Stage 1: Instant (<5ms) Laya kNN recommendation (never blocks gameplay)
+            StartCoroutine(SendLayaInstantCoroutine());
+            // Stage 2: Async full MCP + RAG + LLM strategic advisor in background
             StartCoroutine(SendAskCoroutine(question));
+        }
+
+        private IEnumerator SendLayaInstantCoroutine()
+        {
+            var snapshot = VisibilityService.Instance != null
+                ? VisibilityService.Instance.BuildSafeSnapshot(RTSGameManager.Instance.LocalPlayerSlot)
+                : new AiSafeSnapshot { match_id = "local", match_session = "local-p1", player_slot = 1 };
+
+            string json = JsonUtility.ToJson(new LayaRequest { snapshot = snapshot });
+            using (var req = new UnityWebRequest($"{gatewayBaseUrl}/api/laya-recommend", "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.timeout = 5;
+                yield return req.SendWebRequest();
+
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    try
+                    {
+                        _lastLaya = JsonUtility.FromJson<LayaResponse>(req.downloadHandler.text);
+                        if (_pendingPlan == null && _lastLaya?.action_plan != null)
+                        {
+                            _pendingPlan = _lastLaya.action_plan;
+                        }
+                        if (_isLoading)
+                        {
+                            _statusLine = $"Laya instant ({_lastLaya?.latency_ms:F1} ms) ready; LLM advisor thinking in background...";
+                        }
+                    }
+                    catch { }
+                }
+            }
         }
 
         private IEnumerator SendAskCoroutine(string question)
@@ -193,9 +231,19 @@ namespace CSE377.RTS.AI
             GUILayout.Space(6);
             _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.ExpandHeight(true));
 
+            if (_lastLaya != null && _lastLaya.decision != null)
+            {
+                GUILayout.Label($"<b>[Layer 1+2] Laya Instant ({_lastLaya.latency_ms:F1} ms, k={_lastLaya.k_neighbors}):</b>");
+                GUILayout.Label($"  • Prod: <b>{_lastLaya.decision.production?.action}</b> — {_lastLaya.decision.production?.reason}");
+                GUILayout.Label($"  • Workers: <b>{_lastLaya.decision.workers?.action}</b> — {_lastLaya.decision.workers?.reason}");
+                GUILayout.Label($"  • Army: <b>{_lastLaya.decision.army?.action}</b> — {_lastLaya.decision.army?.reason}");
+                GUILayout.Space(6);
+            }
+
             if (_lastResponse != null && _lastResponse.action_plan != null)
             {
                 var plan = _lastResponse.action_plan;
+                GUILayout.Label("<b>[Layer 3] Async LLM + MCP + RAG Advisor:</b>");
                 GUILayout.Label($"<b>Summary:</b> {plan.summary}");
                 GUILayout.Label($"<b>Confidence:</b> {plan.confidence:F2} | <b>Schema Valid:</b> {_lastResponse.schema_valid}");
 
