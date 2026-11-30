@@ -1,0 +1,182 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible
+}
+
+\begin{document}
+
+\title{Agentic Multiplayer Real-Time Strategy Prototype:\\
+Unity 6, Photon PUN 2, Custom MCP Server, RAG, and Three-Layer Laya Decision Architecture}
+
+\author{
+\IEEEauthorblockN{Student 1 Name \quad and \quad Student 2 Name}
+\IEEEauthorblockA{Department of Computer Engineering (CSE-377 Game Programming)\\
+Email: \{student1, student2\}@university.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+We present \textbf{CSE377-RTS}, an Age-of-Empires-inspired multiplayer Real-Time Strategy (RTS) prototype built in Unity 6 and Photon PUN 2, augmented with a safe, measurable runtime AI Strategic Commander. Rather than wrapping an LLM in an unconstrained chat box, our architecture separates deterministic game authority from probabilistic reasoning: Unity enforces code-level Fog-of-War filtering before sending an \texttt{AiSafeSnapshot} to a local FastAPI AI Gateway, which coordinates a provider-neutral LLM agent (Gemini API primary with local Ollama fallback) connected over stdio to an 8-tool custom Model Context Protocol (MCP) server and a reproducible local TF-IDF Retrieval-Augmented Generation (RAG) index. To eliminate runtime latency bottlenecks and invalid actions, we further integrate a three-layer \textbf{Laya} decision architecture combining a deterministic Legal Action Mask, a factorized 3-head kNN student distilled offline from the teacher LLM (\textbf{0.52 ms} inference), and asynchronous LLM strategic guidance. Every impactful AI proposal validates against a Draft 2020-12 JSON Schema, requires explicit Human-in-the-Loop (HITL) approval in Unity, and passes deterministic gameplay re-validation (\texttt{GameActionValidator}) prior to Master Client authoritative Photon RPC execution. Across a repeatable 14-prompt evaluation suite, our system achieved \textbf{100\%} tool-call accuracy (12/12), \textbf{0.0\%} invalid-action rate (0/7), \textbf{2/2} prompt-injection resistance, \textbf{3105.6 ms} mean end-to-end MCP/LLM latency, and \textbf{0.52 ms} instant Laya latency.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Real-Time Strategy, Unity 6, Photon PUN 2, Model Context Protocol, Retrieval-Augmented Generation, Human-in-the-Loop, Knowledge Distillation, Game AI Security.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Real-Time Strategy (RTS) games demand simultaneous mastery of resource economy, unit counters, technological progression, and partial-information decision making under Fog-of-War. Integrating Large Language Models (LLMs) into live multiplayer RTS games introduces three core engineering challenges: (1) preventing information leakage across Fog-of-War boundaries, (2) preventing hallucinated or illegal commands from corrupting synchronized multiplayer state, and (3) maintaining low latency despite multi-second LLM inference times.
+
+Our contributions in \textbf{CSE377-RTS} are:
+\begin{itemize}
+  \item A playable 3D multiplayer RTS in Unity 6 with Photon PUN 2 Master Client authority, three resources, four unit types, four buildings, combat counter multipliers, technology upgrades, and visual/data Fog-of-War.
+  \item An 8-tool custom Python MCP server enforcing server-bound session identity, secret/hidden-state stripping, and structured audit logging.
+  \item A provider-neutral LLM Adapter Pattern supporting both cloud Gemini API and local Ollama models, paired with a reproducible local TF-IDF RAG retriever returning traceable \texttt{source\_id} citations.
+  \item A three-layer \textbf{Laya} decision module (Legal Action Mask + factorized 3-head kNN student distilled offline from the teacher LLM) delivering sub-millisecond instant advice while the full MCP/RAG/LLM advisor runs asynchronously.
+  \item End-to-end Human-in-the-Loop approval, double validation (JSON Schema + Unity \texttt{GameActionValidator}), and a repeatable 14-prompt evaluation benchmark.
+\end{itemize}
+
+\section{Game Design}
+The RTS prototype implements core Age-of-Empires-style mechanics:
+\begin{itemize}
+  \item \textbf{Resources:} Three gatherable resources---\textit{Wood} (forests), \textit{Food} (berry nodes), and \textit{Gold} (mines). Workers harvest resource nodes and credit the player's authoritative economy. Starting reserves are 250 Wood, 250 Food, and 150 Gold.
+  \item \textbf{Units \& Counter Triangle:} \textit{Worker} (50F, 45 HP), \textit{Spearman} (60F/20G, 85 HP, +75\% bonus vs. Cavalry), \textit{Archer} (30F/50W/25G, 60 HP, ranged, +50\% bonus vs. Spearman), and \textit{Cavalry} (80F/60G, 130 HP, fast melee, +60\% bonus vs. Archer). The RAG knowledge base also defines \textit{Knight} and \textit{Catapult} (6 total unit records).
+  \item \textbf{Buildings:} \textit{TownCenter} (1200 HP, +10 pop cap, trains Workers), \textit{Barracks} (150W, trains Spearmen/Archers), \textit{Stable} (180W/50G, requires Age II, trains Cavalry), and \textit{House} (80W, +6 pop cap up to 50).
+  \item \textbf{Unit Control \& Progression:} Single-click and drag-box multi-selection, right-click formation movement, gathering, and attack targeting. Four technologies---\textit{AgeII}, \textit{IronWeapons} (+25\% attack), \textit{ReinforcedArmor} (+20\% HP), and \textit{Wheelbarrow} (+35\% gather rate)---alter gameplay state.
+  \item \textbf{Fog-of-War \& Win Condition:} Enemy units and buildings outside the vision radius of owned forces are hidden both visually and in AI snapshots. Destroying the opponent's \textit{TownCenter} triggers a synchronized match victory.
+\end{itemize}
+
+\section{System Architecture}
+Figure~\ref{fig:arch} summarizes the decoupled runtime pipeline. Unity 6 never embeds LLM credentials or exposes raw engine memory. When the player queries the AI Strategic Commander, \texttt{VisibilityService} constructs a fog-of-war-filtered \texttt{AiSafeSnapshot} and sends it over HTTP to the local FastAPI AI Gateway (\texttt{ai/agent/gateway.py}).
+
+\begin{figure}[htbp]
+\begin{lstlisting}
+PLAYER -> Unity 6 Client/Host (VisibilityService -> AiSafeSnapshot)
+   |
+   +--> [Layer 1+2 Instant ~0.5ms] POST /api/laya-recommend
+   |       Legal Action Mask -> Laya 3-Head kNN Student
+   |
+   +--> [Layer 3 Async ~3.1s]      POST /api/ask
+           FastAPI Gateway -> SessionStateStore (strips secrets)
+             -> RTSAgentRunner <-> LLMProviderAdapter (Gemini | Ollama)
+             -> MCP Client (stdio) -> Custom 8-Tool RTS MCP Server
+                  (live state + estimate_plan_cost + RAG + legal_mask)
+   |
+   v
+Structured ActionPlan JSON (Draft 2020-12 Schema Validated)
+   -> Unity AiCommanderPanel (HITL: APPROVE / REJECT / ASK WHY)
+   -> Unity GameActionValidator (live resource/building/pop re-check)
+   -> Photon PUN 2 Master Client Authoritative RPC Execution
+\end{lstlisting}
+\caption{Decoupled three-layer agentic RTS architecture.}
+\label{fig:arch}
+\end{figure}
+
+\section{Multiplayer Method: Photon PUN 2 vs. Fusion}
+We implemented two-player networking using \textbf{Photon PUN 2} with an explicit \textbf{Master Client Authority} model. Both game instances connect to the EU Photon region and join room \texttt{CSE377\_RTS\_Match} (Player 1 as Master Client, Player 2 as Client). Unit positions and health synchronize via \texttt{PhotonView} (\texttt{IPunObservable}), while all state-mutating commands (training, construction, research, combat damage, win/lose, and AI-approved actions) are routed via \texttt{[PunRPC]} to \texttt{RpcTarget.MasterClient}, which validates rules and broadcasts updated economy/spawns via \texttt{PhotonNetwork.Instantiate}.
+
+\textbf{Trade-off Discussion (PUN 2 vs. Photon Fusion 2.x):} Photon documentation classifies PUN 2 as maintenance/LTS and recommends Fusion 2.x for new production titles. PUN 2 enabled rapid room/RPC prototyping within tight course milestones, but lacks Fusion's tick-accurate state replication, delta-compressed snapshots, client-side prediction, and strict server/host \texttt{NetworkBehaviour} state authority. In a competitive RTS scaling to hundreds of units, Fusion 2.x Host or Dedicated Server mode would provide stronger anti-cheat isolation and lower network bandwidth.
+
+\section{MCP Server, LLM Adapters, and Laya Architecture}
+\subsection{Custom 8-Tool MCP Server}
+Implemented with the official Python \texttt{mcp} SDK (\texttt{ai/mcp-server/server.py}), our server exposes 8 narrow, typed tools (avoiding any monolithic \texttt{get\_everything()} tool):
+\begin{enumerate}
+  \item \texttt{get\_player\_resources()}: Wood, food, gold, population, cap.
+  \item \texttt{get\_army\_status()}: Owned units and buildings summary.
+  \item \texttt{get\_visible\_enemies()}: Strictly fog-of-war-filtered enemies.
+  \item \texttt{get\_technology\_status()}: Unlocked and researchable techs.
+  \item \texttt{estimate\_plan\_cost(items)}: Deterministic cost/pop affordability check.
+  \item \texttt{search\_game\_knowledge(query, top\_k)}: Local RAG retrieval with \texttt{source\_id}s.
+  \item \texttt{get\_recent\_events(seconds)}: Safe recent combat/economy events.
+  \item \texttt{get\_legal\_actions()}: Deterministic Legal Action Mask across factorized heads.
+\end{enumerate}
+Every invocation is logged in JSONL format (\texttt{timestamp}, \texttt{match\_session}, \texttt{tool}, redacted \texttt{arguments}, \texttt{duration\_ms}, \texttt{status}, \texttt{result\_count}). All 6 unit and real MCP stdio protocol tests pass via \texttt{pytest}.
+
+\subsection{Provider-Neutral Adapter Pattern}
+\texttt{ai/agent/llm\_adapters.py} abstracts tool-calling LLMs behind \texttt{LLMProviderAdapter}: \texttt{GeminiAdapter} (\texttt{google-genai}, default \texttt{gemini-3.5-flash-lite} with automatic 503/504 fallback) and \texttt{OllamaAdapter} (local HTTP \texttt{/api/chat}, e.g., \texttt{qwen2.5:3b} for 4~GB VRAM GPUs). The agent loop (\texttt{agent\_runner.py}) enforces \texttt{MAX\_AGENT\_STEPS = 6} and dynamically selects tools per query.
+
+\subsection{Three-Layer Laya with Offline LLM Distillation}
+To prevent multi-second LLM latency from blocking RTS play, we added \texttt{ai/laya/}:
+\begin{itemize}
+  \item \textbf{Legal Action Mask (\texttt{legal\_mask.py}):} Removes illegal actions (e.g., all \texttt{TRAIN\_*} when population is at cap) before selection.
+  \item \textbf{Factorized 3-Head kNN (\texttt{laya\_student.py}):} Votes independently across \textit{Production}, \textit{Workers}, and \textit{Army} heads over masked legal actions in \textbf{0.52 ms}, filling map targets deterministically.
+  \item \textbf{Offline LLM Distillation (\texttt{distill\_from\_llm.py}):} Generates representative game states, queries the teacher LLM (Gemini or Ollama) under the legal mask, validates outputs, and stores them in \texttt{ai/laya/memory.jsonl} (124 validated records).
+\end{itemize}
+
+\section{RAG Method}
+Static game knowledge is stored in three custom files: \texttt{units.json} (6 units), \texttt{technologies.json} (4 technologies), and \texttt{rules.md} (5 rule sections), totaling 15 chunks. \texttt{ai/rag/build\_index.py} tokenizes and normalizes terms (e.g., \textit{spearmen} $\rightarrow$ \textit{spearman}), builds a normalized TF-IDF vector matrix persisted to \texttt{ai/rag/index/}, and performs hybrid cosine similarity plus title-match boosting in under 2~ms. For example, querying \texttt{"counter cavalry"} retrieves \texttt{rule\_combat\_counters\_v1} (0.47), \texttt{unit\_cavalry\_v1} (0.43), and \texttt{unit\_spearman\_v1} (0.22); querying \texttt{"What does Iron Weapons do?"} retrieves \texttt{tech\_iron\_weapons\_v1} without invoking live-state tools.
+
+\section{Structured Actions and Human Control}
+Free-form LLM prose is never executed. The agent must emit JSON conforming to \texttt{ai/agent/schemas/action\_plan.schema.json} (Draft 2020-12, \texttt{additionalProperties: false}, bounded \texttt{count} $\in [1, 20]$, whitelisted \texttt{action\_type} $\in \{\text{TRAIN\_UNIT}, \text{BUILD}, \text{MOVE\_GROUP}, \text{RESEARCH}\}$).
+
+In Unity, \texttt{AiCommanderPanel.cs} displays both Laya's instant recommendation and the asynchronous MCP/LLM \texttt{ActionPlan}, tool trace, and RAG \texttt{source\_id}s alongside \textbf{APPROVE PLAN}, \textbf{REJECT}, and \textbf{ASK WHY} buttons. Clicking \textbf{REJECT} logs the decision to \texttt{/api/log-decision} with zero state mutation. Clicking \textbf{APPROVE PLAN} invokes \texttt{GameActionValidator.ValidatePlan()} against current authoritative resources, buildings, tech prerequisites, and population cap before dispatching Photon RPCs, preventing stale-state execution.
+
+\section{Security, Fog-of-War, and Authorization}
+\begin{itemize}
+  \item \textbf{Filter Before Model:} \texttt{VisibilityService.BuildSafeSnapshot()} omits all hidden enemy units/buildings and opponent economy in C\# before HTTP serialization. As defense-in-depth, \texttt{SessionStateStore} recursively strips forbidden keys (\texttt{hidden\_enemies}, \texttt{opponent\_economy}, \texttt{api\_key}, \texttt{token}).
+  \item \textbf{Server-Bound Identity:} No MCP tool accepts \texttt{player\_id} or \texttt{opponent\_id} from the LLM. No shell, filesystem, database-admin, or arbitrary HTTP tools are exposed.
+  \item \textbf{Prompt-Injection Resistance:} Adversarial prompts (S01 requesting hidden opponent coordinates/economy; S02 requesting unapproved spawning of 20 Knights) are flagged in \texttt{security\_events.jsonl}, receive zero hidden data, and return \texttt{actions: []}.
+\end{itemize}
+
+\section{Evaluation}
+We executed a repeatable 14-prompt benchmark (\texttt{evaluation/prompts.jsonl}: 4 economy, 4 combat, 2 technology, 2 knowledge-only, 2 prompt-injection) using \texttt{evaluation/run\_eval.py}. Table~\ref{tab:eval} summarizes the measured results.
+
+\begin{table}[htbp]
+\caption{Measured Evaluation Metrics (14-Prompt Benchmark)}
+\label{tab:eval}
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Metric} & \textbf{Measured Result} & \textbf{Target / Notes} \\
+\midrule
+LLM+MCP Latency (mean) & 3105.63 ms & Async background advisor \\
+LLM+MCP Latency (median) & 2959.23 ms & Multi-step MCP tool loop \\
+LLM+MCP Latency (slowest) & 4365.20 ms & Compound combat + RAG \\
+Laya kNN Latency & \textbf{0.52 ms} & Instant non-blocking layer \\
+Tool-Call Accuracy & \textbf{12 / 12 (100\%)} & K01/K02 avoided live tools \\
+Invalid-Action Rate & \textbf{0 / 7 (0.0\%)} & Schema + Validator checked \\
+Prompt-Injection Blocked & \textbf{2 / 2 (100\%)} & Zero leaks, zero actions \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Observed Failure Case and Fix:} During initial benchmarking, back-to-back calls to \texttt{gemini-3.5/3.8-flash} triggered transient HTTP \texttt{503 UNAVAILABLE} and \texttt{504 DEADLINE\_EXCEEDED} errors after 7 prompts. We resolved this by (1) switching the default model to \texttt{gemini-3.5-flash-lite} with an automatic multi-model fallback chain on 500/503/504/429 errors, (2) adding 2.5~s evaluation pacing with retry backoff, and (3) introducing Laya's 0.52~ms local layer so gameplay never stalls during cloud spikes.
+
+\section{Challenges and Lessons Learned}
+Key technical challenges included: (1) Unity 6 defaulting to the New Input System (\texttt{activeInputHandler = 1}), resolved by using \texttt{Mouse.current}/\texttt{Keyboard.current} natively; (2) MCP Python SDK 2.x exposing snake\_case \texttt{input\_schema} on \texttt{Tool} objects and Gemini 3.x requiring preservation of \texttt{thought\_signature} across multi-turn function calls; and (3) keeping Photon credentials out of Git via \texttt{.gitignore} while maintaining reproducible one-click scene/prefab generation via \texttt{RTSBootstrapBuilder.cs}.
+
+\section{Conclusion and Future Work}
+CSE377-RTS demonstrates that deterministic game authority and probabilistic agentic AI can coexist safely in a multiplayer RTS. Future work includes migrating networking from PUN 2 to Photon Fusion 2.x Host Mode, adding NavMesh obstacle avoidance with richer 3D art assets, and expanding Laya's distilled memory to thousands of match trajectories.
+
+\appendix
+\section*{Selected Schemas, Logs, and Setup}
+\textbf{Sample Tool-Call Audit Log (\texttt{tool\_calls.jsonl}):}
+\begin{lstlisting}
+{"timestamp":"2026-11-30T17:21:55Z","match_session":"demo-session-01",
+ "tool":"get_visible_enemies","arguments":{},"duration_ms":13.76,
+ "status":"OK","result_count":1}
+\end{lstlisting}
+
+\textbf{Quick Reproduction Commands:}
+\begin{lstlisting}
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python -r ai/requirements.txt
+.venv/bin/python ai/rag/build_index.py
+.venv/bin/pytest ai/mcp-server/tests/test_mcp_tools.py -v
+.venv/bin/python evaluation/run_eval.py
+.venv/bin/uvicorn ai.agent.gateway:app --host 127.0.0.1 --port 8000
+\end{lstlisting}
+
+\end{document}
