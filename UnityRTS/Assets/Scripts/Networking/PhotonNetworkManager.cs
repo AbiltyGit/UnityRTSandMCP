@@ -52,7 +52,7 @@ namespace CSE377.RTS.Networking
             if (!_spawnedLocalBase)
             {
                 _spawnedLocalBase = true;
-                SpawnStartingForces(slot);
+                RTSGameManager.Instance.RequestSpawnStartingForces(slot);
             }
 
             FocusCameraOnBase(slot);
@@ -77,9 +77,9 @@ namespace CSE377.RTS.Networking
             if (!_spawnedLocalBase)
             {
                 _spawnedLocalBase = true;
-                SpawnStartingForces(1);
-                SpawnStartingForces(2);
-                // Spawn 3 visible enemy Cavalry near NorthGate + 2 hidden enemy units in Player 2's base
+                RTSGameManager.Instance.RequestSpawnStartingForces(1);
+                RTSGameManager.Instance.RequestSpawnStartingForces(2);
+                // Spawn 3 visible enemy Cavalry near NorthGate + hidden enemy base at NE
                 for (int i = 0; i < 3; i++)
                 {
                     RTSGameManager.Instance.SpawnUnitAuthoritative(
@@ -87,24 +87,6 @@ namespace CSE377.RTS.Networking
                 }
                 FocusCameraOnBase(1);
             }
-        }
-
-        private void SpawnStartingForces(int slot)
-        {
-            var mgr = RTSGameManager.Instance;
-            Vector3 basePos = RTSDefinitions.GetZoneWorldPosition("Base", slot);
-            float dir = slot == 1 ? 1f : -1f;
-
-            mgr.SpawnBuildingAuthoritative(slot, BuildingType.TownCenter, basePos);
-            mgr.SpawnBuildingAuthoritative(slot, BuildingType.Barracks, basePos + new Vector3(5f * dir, 0f, 1f * dir));
-            mgr.SpawnBuildingAuthoritative(slot, BuildingType.House, basePos + new Vector3(-4f * dir, 0f, 3f * dir));
-
-            for (int i = 0; i < 3; i++)
-                mgr.SpawnUnitAuthoritative(slot, UnitType.Worker, basePos + new Vector3((-2f + i * 2f) * dir, 0f, 4f * dir));
-            for (int i = 0; i < 2; i++)
-                mgr.SpawnUnitAuthoritative(slot, UnitType.Spearman, basePos + new Vector3((3f + i * 2f) * dir, 0f, 5f * dir));
-            for (int i = 0; i < 2; i++)
-                mgr.SpawnUnitAuthoritative(slot, UnitType.Archer, basePos + new Vector3((3f + i * 2f) * dir, 0f, 7f * dir));
         }
 
         private void FocusCameraOnBase(int slot)

@@ -337,11 +337,20 @@ namespace CSE377.RTS.Core
 
         public void RequestMoveGroup(string targetZone)
         {
-            Vector3 center = RTSDefinitions.GetZoneWorldPosition(targetZone, LocalPlayerSlot);
+            if (PhotonNetwork.IsConnected && photonView != null)
+                photonView.RPC(nameof(RpcRequestMoveGroup), RpcTarget.MasterClient, LocalPlayerSlot, targetZone);
+            else
+                RpcRequestMoveGroup(LocalPlayerSlot, targetZone);
+        }
+
+        [PunRPC]
+        private void RpcRequestMoveGroup(int slot, string targetZone)
+        {
+            Vector3 center = RTSDefinitions.GetZoneWorldPosition(targetZone, slot);
             var military = new List<RTSUnit>();
             foreach (var u in AllUnits)
             {
-                if (u != null && u.ownerSlot == LocalPlayerSlot && u.unitType != UnitType.Worker)
+                if (u != null && u.ownerSlot == slot && u.unitType != UnitType.Worker)
                     military.Add(u);
             }
             for (int i = 0; i < military.Count; i++)
@@ -351,7 +360,7 @@ namespace CSE377.RTS.Core
                 Vector3 formPos = center + new Vector3((col - 1.5f) * 2.0f, 0f, (row - 1f) * 2.0f);
                 military[i].IssueMove(formPos);
             }
-            LastStatusMessage = $"Moved {military.Count} military units to {targetZone}.";
+            NotifyPlayer(slot, $"Moved {military.Count} military units to {targetZone}.");
         }
 
         /// <summary>
@@ -416,7 +425,8 @@ namespace CSE377.RTS.Core
             object[] initData = { slot, (int)type };
             if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom)
             {
-                return PhotonNetwork.Instantiate(prefabPath, pos, Quaternion.identity, 0, initData);
+                if (!PhotonNetwork.IsMasterClient) return null;
+                return PhotonNetwork.InstantiateRoomObject(prefabPath, pos, Quaternion.identity, 0, initData);
             }
             var prefab = UnityEngine.Resources.Load<GameObject>(prefabPath);
             if (prefab == null) return null;
@@ -438,7 +448,8 @@ namespace CSE377.RTS.Core
             object[] initData = { slot, (int)type };
             if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom)
             {
-                return PhotonNetwork.Instantiate(prefabPath, pos, Quaternion.identity, 0, initData);
+                if (!PhotonNetwork.IsMasterClient) return null;
+                return PhotonNetwork.InstantiateRoomObject(prefabPath, pos, Quaternion.identity, 0, initData);
             }
             var prefab = UnityEngine.Resources.Load<GameObject>(prefabPath);
             if (prefab == null) return null;
@@ -451,6 +462,40 @@ namespace CSE377.RTS.Core
                 bld.ApplyStatsAndTint();
             }
             return go;
+        }
+
+        private readonly System.Collections.Generic.HashSet<int> _spawnedSlots = new System.Collections.Generic.HashSet<int>();
+
+        public void RequestSpawnStartingForces(int slot)
+        {
+            if (PhotonNetwork.IsConnected && photonView != null)
+                photonView.RPC(nameof(RpcSpawnStartingForces), RpcTarget.MasterClient, slot);
+            else
+                RpcSpawnStartingForces(slot);
+        }
+
+        [PunRPC]
+        private void RpcSpawnStartingForces(int slot)
+        {
+            if (PhotonNetwork.IsConnected && !PhotonNetwork.IsMasterClient) return;
+            if (_spawnedSlots.Contains(slot)) return;
+            _spawnedSlots.Add(slot);
+
+            Vector3 basePos = RTSDefinitions.GetZoneWorldPosition("Base", slot);
+            float dir = slot == 1 ? 1f : -1f;
+
+            SpawnBuildingAuthoritative(slot, BuildingType.TownCenter, basePos);
+            SpawnBuildingAuthoritative(slot, BuildingType.Barracks, basePos + new Vector3(5f * dir, 0f, 1f * dir));
+            SpawnBuildingAuthoritative(slot, BuildingType.House, basePos + new Vector3(-4f * dir, 0f, 3f * dir));
+
+            for (int i = 0; i < 3; i++)
+                SpawnUnitAuthoritative(slot, UnitType.Worker, basePos + new Vector3((-2f + i * 2f) * dir, 0f, 4f * dir));
+            for (int i = 0; i < 2; i++)
+                SpawnUnitAuthoritative(slot, UnitType.Spearman, basePos + new Vector3((3f + i * 2f) * dir, 0f, 5f * dir));
+            for (int i = 0; i < 2; i++)
+                SpawnUnitAuthoritative(slot, UnitType.Archer, basePos + new Vector3((3f + i * 2f) * dir, 0f, 7f * dir));
+
+            SyncEconomyToAll(slot);
         }
     }
 }

@@ -123,7 +123,7 @@ namespace CSE377.RTS.Units
             worldPos.y = 0f;
             if (PhotonNetwork.IsConnected && photonView != null)
             {
-                photonView.RPC(nameof(RpcSetMoveTarget), RpcTarget.All, worldPos);
+                photonView.RPC(nameof(RpcSetMoveTarget), RpcTarget.MasterClient, worldPos);
             }
             else
             {
@@ -144,14 +144,61 @@ namespace CSE377.RTS.Units
         public void IssueGather(ResourceNode node)
         {
             if (unitType != UnitType.Worker || node == null) return;
-            _gatherNode = node;
-            _attackUnitTarget = null;
-            _attackBuildingTarget = null;
-            _hasMoveTarget = false;
+            if (PhotonNetwork.IsConnected && photonView != null)
+            {
+                photonView.RPC(nameof(RpcIssueGatherAtPos), RpcTarget.MasterClient, node.transform.position);
+            }
+            else
+            {
+                _gatherNode = node;
+                _attackUnitTarget = null;
+                _attackBuildingTarget = null;
+                _hasMoveTarget = false;
+            }
+        }
+
+        [PunRPC]
+        private void RpcIssueGatherAtPos(Vector3 nodePos)
+        {
+            ResourceNode closest = null;
+            float best = 4.0f;
+            foreach (var n in FindObjectsByType<ResourceNode>(FindObjectsSortMode.None))
+            {
+                if (n == null || !n.gameObject.activeInHierarchy) continue;
+                float d = Vector3.Distance(n.transform.position, nodePos);
+                if (d < best) { best = d; closest = n; }
+            }
+            if (closest != null)
+            {
+                _gatherNode = closest;
+                _attackUnitTarget = null;
+                _attackBuildingTarget = null;
+                _hasMoveTarget = false;
+            }
         }
 
         public void IssueAttackUnit(RTSUnit target)
         {
+            if (target == null || target.ownerSlot == ownerSlot) return;
+            if (PhotonNetwork.IsConnected && photonView != null && target.photonView != null)
+            {
+                photonView.RPC(nameof(RpcIssueAttackUnitByViewId), RpcTarget.MasterClient, target.photonView.ViewID);
+            }
+            else
+            {
+                _attackUnitTarget = target;
+                _attackBuildingTarget = null;
+                _gatherNode = null;
+                _hasMoveTarget = false;
+            }
+        }
+
+        [PunRPC]
+        private void RpcIssueAttackUnitByViewId(int targetViewId)
+        {
+            var pv = PhotonView.Find(targetViewId);
+            if (pv == null) return;
+            var target = pv.GetComponent<RTSUnit>();
             if (target == null || target.ownerSlot == ownerSlot) return;
             _attackUnitTarget = target;
             _attackBuildingTarget = null;
@@ -161,6 +208,26 @@ namespace CSE377.RTS.Units
 
         public void IssueAttackBuilding(RTSBuilding target)
         {
+            if (target == null || target.ownerSlot == ownerSlot) return;
+            if (PhotonNetwork.IsConnected && photonView != null && target.photonView != null)
+            {
+                photonView.RPC(nameof(RpcIssueAttackBuildingByViewId), RpcTarget.MasterClient, target.photonView.ViewID);
+            }
+            else
+            {
+                _attackBuildingTarget = target;
+                _attackUnitTarget = null;
+                _gatherNode = null;
+                _hasMoveTarget = false;
+            }
+        }
+
+        [PunRPC]
+        private void RpcIssueAttackBuildingByViewId(int targetViewId)
+        {
+            var pv = PhotonView.Find(targetViewId);
+            if (pv == null) return;
+            var target = pv.GetComponent<RTSBuilding>();
             if (target == null || target.ownerSlot == ownerSlot) return;
             _attackBuildingTarget = target;
             _attackUnitTarget = null;

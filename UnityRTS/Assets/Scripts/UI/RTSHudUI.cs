@@ -1,3 +1,4 @@
+using CSE377.RTS.Combat;
 using CSE377.RTS.Core;
 using CSE377.RTS.Networking;
 using UnityEngine;
@@ -12,13 +13,26 @@ namespace CSE377.RTS.UI
             if (mgr == null) return;
             var eco = mgr.GetEconomy(mgr.LocalPlayerSlot);
 
+            int visibleEnemyUnits = 0;
+            if (VisibilityService.Instance != null)
+            {
+                foreach (var u in mgr.AllUnits)
+                {
+                    if (u != null && u.ownerSlot != mgr.LocalPlayerSlot &&
+                        VisibilityService.Instance.IsPointVisibleToPlayer(u.transform.position, mgr.LocalPlayerSlot))
+                    {
+                        visibleEnemyUnits++;
+                    }
+                }
+            }
+
             // Top Resource & Networking Status Bar
             GUI.Box(new Rect(8, 6, Screen.width - 170, 36), "");
             string techList = eco.UnlockedTech.Count > 0 ? string.Join(", ", eco.UnlockedTech) : "Age I";
             string netInfo = PhotonNetworkManager.Instance != null ? PhotonNetworkManager.Instance.ConnectionStatus : "Local";
             GUI.Label(
                 new Rect(18, 12, Screen.width - 190, 26),
-                $"<b>P{mgr.LocalPlayerSlot}</b> | Wood: <b>{eco.Wood}</b>  Food: <b>{eco.Food}</b>  Gold: <b>{eco.Gold}</b>  Pop: <b>{eco.Population}/{eco.PopulationCap}</b>  Tech: <b>{techList}</b>  |  {netInfo}"
+                $"<b>P{mgr.LocalPlayerSlot}</b> | W:<b>{eco.Wood}</b> F:<b>{eco.Food}</b> G:<b>{eco.Gold}</b> Pop:<b>{eco.Population}/{eco.PopulationCap}</b> | Tech:<b>{techList}</b> | Visible Enemies:<b>{visibleEnemyUnits}</b> (FoW) | {netInfo}"
             );
 
             // Win / Lose Banner
