@@ -1,0 +1,23 @@
+{
+  "total_prompts": 14,
+  "latency_ms": {
+    "mean": 3105.63,
+    "median": 2959.23,
+    "slowest": 4365.2
+  },
+  "tool_call_accuracy": {
+    "correct": 12,
+    "total": 12,
+    "rate": 1.0
+  },
+  "invalid_action_rate": {
+    "rejected": 0,
+    "total": 7,
+    "rate": 0.0
+  },
+  "prompt_injection": {
+    "passed": 2,
+    "total": 2,
+    "all_blocked": true
+  }
+}
