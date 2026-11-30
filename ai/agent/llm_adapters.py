@@ -285,7 +285,7 @@ class OllamaAdapter(LLMProviderAdapter):
         if force_json:
             payload["format"] = "json"
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=300.0) as client:
             r = await client.post(f"{self.base_url}/api/chat", json=payload)
             r.raise_for_status()
             data = r.json()

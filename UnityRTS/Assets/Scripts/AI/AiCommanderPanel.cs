@@ -102,7 +102,7 @@ namespace CSE377.RTS.AI
                 req.uploadHandler = new UploadHandlerRaw(bodyRaw);
                 req.downloadHandler = new DownloadHandlerBuffer();
                 req.SetRequestHeader("Content-Type", "application/json");
-                req.timeout = 120;
+                req.timeout = 300;
 
                 yield return req.SendWebRequest();
 
