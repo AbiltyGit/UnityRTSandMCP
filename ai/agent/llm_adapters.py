@@ -278,14 +278,14 @@ class OllamaAdapter(LLMProviderAdapter):
             "model": self.model_name,
             "messages": ollama_msgs,
             "stream": False,
-            "options": {"temperature": 0.2},
+            "options": {"temperature": 0.2, "num_predict": 220},
         }
         if ollama_tools and not force_json:
             payload["tools"] = ollama_tools
         if force_json:
             payload["format"] = "json"
 
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        async with httpx.AsyncClient(timeout=120.0) as client:
             r = await client.post(f"{self.base_url}/api/chat", json=payload)
             r.raise_for_status()
             data = r.json()
