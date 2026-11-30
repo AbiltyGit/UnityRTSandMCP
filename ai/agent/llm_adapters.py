@@ -98,7 +98,7 @@ class GeminiAdapter(LLMProviderAdapter):
         )
         self.client = genai.Client(
             api_key=self.api_key,
-            http_options=types.HttpOptions(timeout=20000),
+            http_options=types.HttpOptions(timeout=30000),
         )
 
     async def generate(
@@ -190,7 +190,7 @@ class GeminiAdapter(LLMProviderAdapter):
             except (genai_errors.ServerError, genai_errors.ClientError) as exc:
                 last_err = exc
                 err_str = str(exc)
-                if "503" in err_str or "429" in err_str or "404" in err_str:
+                if any(code in err_str for code in ("500", "503", "504", "429", "404")):
                     continue
                 raise
         if resp is None:
