@@ -1,0 +1,50 @@
+[
+  {
+    "id": "tech_age_ii_v1",
+    "type": "technology",
+    "name": "AgeII",
+    "display_name": "Age II (Feudal Advancement)",
+    "prerequisite": [],
+    "required_building": "TownCenter",
+    "cost": {"food": 200, "wood": 150, "gold": 100},
+    "effect": "Advances civilization to Age II, unlocking the Stable building, Cavalry training, and advanced military technologies (IronWeapons, ReinforcedArmor).",
+    "unlock_condition": "Requires an intact TownCenter and sufficient resources.",
+    "description": "Core progression milestone. Delaying Age II leaves you without Cavalry, but rushing Age II during an early raid can starve your defense."
+  },
+  {
+    "id": "tech_iron_weapons_v1",
+    "type": "technology",
+    "name": "IronWeapons",
+    "display_name": "Iron Weapons",
+    "prerequisite": ["AgeII"],
+    "required_building": "Barracks",
+    "cost": {"food": 100, "wood": 50, "gold": 150},
+    "effect": "Increases melee and ranged attack damage of all military units by +25%.",
+    "unlock_condition": "Requires AgeII and at least one Barracks.",
+    "description": "High-impact combat upgrade that scales especially well when you already have 5 or more military units."
+  },
+  {
+    "id": "tech_reinforced_armor_v1",
+    "type": "technology",
+    "name": "ReinforcedArmor",
+    "display_name": "Reinforced Armor",
+    "prerequisite": ["AgeII"],
+    "required_building": "Barracks",
+    "cost": {"food": 120, "wood": 80, "gold": 120},
+    "effect": "Increases maximum health of all military units by +20% and unlocks Knight training at the Stable.",
+    "unlock_condition": "Requires AgeII and at least one Barracks.",
+    "description": "Defensive combat upgrade ideal for sustaining prolonged frontline engagements against archers and cavalry."
+  },
+  {
+    "id": "tech_wheelbarrow_v1",
+    "type": "technology",
+    "name": "Wheelbarrow",
+    "display_name": "Wheelbarrow",
+    "prerequisite": [],
+    "required_building": "TownCenter",
+    "cost": {"food": 120, "wood": 100, "gold": 0},
+    "effect": "Increases Worker resource gathering rate and carry capacity by +35%.",
+    "unlock_condition": "Available in Age I at the TownCenter.",
+    "description": "Economic accelerator best researched when you have at least 4 Workers actively gathering wood, food, and gold."
+  }
+]
