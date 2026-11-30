@@ -52,8 +52,9 @@ UnityRTS/*.aab
 UnityRTS/*.unitypackage
 UnityRTS/*.app
 
-# Photon sensitive settings (keep template or configure locally)
-# Note: Do not commit real Photon AppId if keeping repo public
+# Photon sensitive settings (NEVER commit real Photon AppId)
+UnityRTS/Assets/Photon/PhotonUnityNetworking/Resources/PhotonServerSettings.asset
+
 
 # OS / IDE
 .DS_Store
