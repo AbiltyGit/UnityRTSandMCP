@@ -38,10 +38,20 @@ namespace CSE377.RTS.UI
             // Win / Lose Banner
             if (mgr.WinnerSlot != 0)
             {
-                Rect banner = new Rect(Screen.width * 0.5f - 220, Screen.height * 0.5f - 50, 440, 100);
+                Rect banner = new Rect(Screen.width * 0.5f - 260, Screen.height * 0.5f - 60, 520, 120);
                 GUI.Box(banner, "");
-                GUI.Label(new Rect(banner.x + 20, banner.y + 35, banner.width - 40, 40),
-                    $"<size=20><b>{mgr.LastStatusMessage}</b></size>");
+                var bannerStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    wordWrap = true,
+                    richText = true,
+                    fontSize = 22
+                };
+                GUI.Label(
+                    new Rect(banner.x + 20, banner.y + 12, banner.width - 40, banner.height - 24),
+                    $"<b>{mgr.LastStatusMessage}</b>",
+                    bannerStyle
+                );
             }
 
             // Bottom Command Bar
