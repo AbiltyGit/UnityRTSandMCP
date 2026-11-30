@@ -193,6 +193,50 @@ namespace CSE377.RTS.EditorTools
             {
                 new EditorBuildSettingsScene(ScenePath, true)
             };
+            ConfigureMultiplayerWindowSettings();
+        }
+
+        private static void ConfigureMultiplayerWindowSettings()
+        {
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 1280;
+            PlayerSettings.defaultScreenHeight = 720;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
+        }
+
+        [MenuItem("Tools/CSE377 RTS/Build Linux (x86_64)")]
+        public static void BuildLinux()
+        {
+            ConfigureMultiplayerWindowSettings();
+            string outDir = "Builds/Linux";
+            Directory.CreateDirectory(outDir);
+            var opts = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = $"{outDir}/CSE377-RTS.x86_64",
+                target = BuildTarget.StandaloneLinux64,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(opts);
+            Debug.Log($"[CSE377 RTS] Linux build finished: {report.summary.result} -> {opts.locationPathName}");
+        }
+
+        [MenuItem("Tools/CSE377 RTS/Build Windows (.exe)")]
+        public static void BuildWindows()
+        {
+            ConfigureMultiplayerWindowSettings();
+            string outDir = "Builds/Windows";
+            Directory.CreateDirectory(outDir);
+            var opts = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = $"{outDir}/CSE377-RTS.exe",
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(opts);
+            Debug.Log($"[CSE377 RTS] Windows build finished: {report.summary.result} -> {opts.locationPathName}");
         }
     }
 }
