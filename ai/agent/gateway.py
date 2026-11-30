@@ -22,21 +22,22 @@ AGENT_DIR = Path(__file__).resolve().parent
 AI_ROOT = AGENT_DIR.parent
 PROJECT_ROOT = AI_ROOT.parent
 MCP_SERVER_DIR = AI_ROOT / "mcp-server"
+LAYA_DIR = AI_ROOT / "laya"
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-if str(AGENT_DIR) not in sys.path:
-    sys.path.insert(0, str(AGENT_DIR))
-if str(MCP_SERVER_DIR) not in sys.path:
-    sys.path.insert(0, str(MCP_SERVER_DIR))
+for p in (AGENT_DIR, MCP_SERVER_DIR, LAYA_DIR):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
 
 from agent_runner import RTSAgentRunner, validate_action_plan  # noqa: E402
+from laya_student import LayaStudent  # noqa: E402
 from llm_adapters import create_llm_adapter  # noqa: E402
 from state_store import LOG_DIR, SessionStateStore  # noqa: E402
 
 DECISION_LOG_FILE = LOG_DIR / "hitl_decisions.jsonl"
 
-app = FastAPI(title="CSE-377 RTS AI Gateway", version="1.0.0")
+app = FastAPI(title="CSE-377 RTS AI Gateway", version="1.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -45,6 +46,7 @@ app.add_middleware(
 )
 
 store = SessionStateStore()
+laya_student = LayaStudent()
 
 
 class AskRequest(BaseModel):
@@ -80,14 +82,27 @@ async def health() -> dict[str, Any]:
     }
 
 
+class LayaRequest(BaseModel):
+    snapshot: dict[str, Any] | None = None
+
+
+@app.post("/api/laya-recommend")
+async def laya_instant_recommend(req: LayaRequest) -> dict[str, Any]:
+    """Layer 1+2 instant (<10ms) recommendation via Legal Action Mask + Laya 3-head kNN."""
+    snap = store.save_snapshot(req.snapshot) if req.snapshot is not None else store.load_snapshot()
+    return laya_student.recommend(snap)
+
+
 @app.post("/api/ask")
 async def ask_commander(req: AskRequest) -> dict[str, Any]:
-    if req.snapshot is not None:
-        store.save_snapshot(req.snapshot)
+    snap = store.save_snapshot(req.snapshot) if req.snapshot is not None else store.load_snapshot()
+    laya_out = laya_student.recommend(snap)
     try:
         adapter = create_llm_adapter(req.provider)
         runner = RTSAgentRunner(adapter=adapter)
-        return await runner.ask(req.question)
+        res = await runner.ask(req.question)
+        res["laya_instant"] = laya_out
+        return res
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"AI Gateway error: {exc}") from exc
 

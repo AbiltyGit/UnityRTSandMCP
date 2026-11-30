@@ -18,6 +18,11 @@ if str(MCP_ROOT) not in sys.path:
 from rag.build_index import KNOWLEDGE_DIR, KnowledgeIndex  # noqa: E402
 from state_store import SessionStateStore, log_tool_call  # noqa: E402
 
+LAYA_DIR = AI_ROOT / "laya"
+if str(LAYA_DIR) not in sys.path:
+    sys.path.insert(0, str(LAYA_DIR))
+from legal_mask import compute_legal_action_mask  # noqa: E402
+
 BUILDING_COSTS: dict[str, dict[str, int]] = {
     "barracks": {"wood": 150, "food": 0, "gold": 0},
     "stable": {"wood": 180, "food": 0, "gold": 50},
@@ -271,3 +276,15 @@ class RTSToolKit:
             }
 
         return self._run_logged("get_recent_events", {"seconds": seconds}, _impl)
+
+    def get_legal_actions(self) -> dict[str, Any]:
+        def _impl(snap: dict[str, Any]) -> dict[str, Any]:
+            mask = compute_legal_action_mask(snap)
+            total = sum(len(v) for v in mask.values())
+            return {
+                "legal_action_mask": mask,
+                "note": "Only actions listed here are currently legal under resources, pop cap, buildings, and tech.",
+                "_result_count": total,
+            }
+
+        return self._run_logged("get_legal_actions", {}, _impl)

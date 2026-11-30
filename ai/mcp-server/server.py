@@ -69,5 +69,11 @@ def get_recent_events(seconds: int = 30) -> dict[str, Any]:
     return toolkit.get_recent_events(seconds=seconds)
 
 
+@mcp.tool()
+def get_legal_actions() -> dict[str, Any]:
+    """Return the deterministic Legal Action Mask across factorized heads (production, workers, army)."""
+    return toolkit.get_legal_actions()
+
+
 if __name__ == "__main__":
     mcp.run()
