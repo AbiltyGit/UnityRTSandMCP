@@ -121,7 +121,14 @@ Static game knowledge is stored in three custom files: \texttt{units.json} (6 un
 \section{Structured Actions and Human Control}
 Free-form LLM prose is never executed. The agent must emit JSON conforming to \texttt{ai/agent/schemas/action\_plan.schema.json} (Draft 2020-12, \texttt{additionalProperties: false}, bounded \texttt{count} $\in [1, 20]$, whitelisted \texttt{action\_type} $\in \{\text{TRAIN\_UNIT}, \text{BUILD}, \text{MOVE\_GROUP}, \text{RESEARCH}\}$).
 
-In Unity, \texttt{AiCommanderPanel.cs} displays both Laya's instant recommendation and the asynchronous MCP/LLM \texttt{ActionPlan}, tool trace, and RAG \texttt{source\_id}s alongside \textbf{APPROVE PLAN}, \textbf{REJECT}, and \textbf{ASK WHY} buttons. Clicking \textbf{REJECT} logs the decision to \texttt{/api/log-decision} with zero state mutation. Clicking \textbf{APPROVE PLAN} invokes \texttt{GameActionValidator.ValidatePlan()} against current authoritative resources, buildings, tech prerequisites, and population cap before dispatching Photon RPCs, preventing stale-state execution.
+In Unity, \texttt{AiCommanderPanel.cs} displays both Laya's instant recommendation and the asynchronous MCP/LLM \texttt{ActionPlan}, tool trace, and RAG \texttt{source\_id}s alongside \textbf{APPROVE PLAN}, \textbf{REJECT}, and \textbf{ASK WHY} buttons. Clicking \textbf{REJECT} logs the decision to \texttt{/api/log-decision} with zero state mutation. Clicking \textbf{APPROVE PLAN} invokes \texttt{GameActionValidator.ValidatePlan()} against current authoritative resources, buildings, tech prerequisites, and population cap before dispatching Photon RPCs, preventing stale-state execution. Figure~\ref{fig:demo} shows a live 2/2 Photon PUN 2 match where Player~1 received Laya + 5-tool MCP + 3-source RAG recommendations, approved the plan, executed it authoritatively, and achieved victory.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{demo_victory.png}
+\caption{Live 2/2 Photon PUN 2 match showing Laya instant advice, 5 dynamic MCP tool calls, 3 RAG source\_ids, HITL approval, and authoritative victory.}
+\label{fig:demo}
+\end{figure}
 
 \section{Security, Fog-of-War, and Authorization}
 \begin{itemize}
@@ -161,15 +168,20 @@ Key technical challenges included: (1) Unity 6 defaulting to the New Input Syste
 CSE377-RTS demonstrates that deterministic game authority and probabilistic agentic AI can coexist safely in a multiplayer RTS. Future work includes migrating networking from PUN 2 to Photon Fusion 2.x Host Mode, adding NavMesh obstacle avoidance with richer 3D art assets, and expanding Laya's distilled memory to thousands of match trajectories.
 
 \appendix
-\section*{Selected Schemas, Logs, and Setup}
-\textbf{Sample Tool-Call Audit Log (\texttt{tool\_calls.jsonl}):}
+\section*{Appendix A: Environment, Ollama, and Execution Setup}
+\textbf{1) \texttt{.env} Configuration (Repository Root: \texttt{CSE377-RTS/.env}):}
+Copy \texttt{.env.example} to \texttt{.env} in the project root directory (never committed to Git):
 \begin{lstlisting}
-{"timestamp":"2026-11-30T17:21:55Z","match_session":"demo-session-01",
- "tool":"get_visible_enemies","arguments":{},"duration_ms":13.76,
- "status":"OK","result_count":1}
+LLM_PROVIDER=gemini          # or: ollama
+GEMINI_API_KEY=<your_api_key>
+GEMINI_MODEL=gemini-3.5-flash-lite
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=qwen2.5:3b      # fits 4GB VRAM (e.g. GTX 1050 Ti)
+AI_GATEWAY_HOST=127.0.0.1
+AI_GATEWAY_PORT=8000
 \end{lstlisting}
 
-\textbf{Quick Reproduction Commands:}
+\textbf{2) Python AI Environment, RAG Index, MCP Tests, and Gateway:}
 \begin{lstlisting}
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r ai/requirements.txt
@@ -177,6 +189,68 @@ uv pip install --python .venv/bin/python -r ai/requirements.txt
 .venv/bin/pytest ai/mcp-server/tests/test_mcp_tools.py -v
 .venv/bin/python evaluation/run_eval.py
 .venv/bin/uvicorn ai.agent.gateway:app --host 127.0.0.1 --port 8000
+\end{lstlisting}
+
+\textbf{3) Running with Local Ollama (Optional Offline LLM):}
+Keep \texttt{uvicorn} running on port \texttt{8000}, start Ollama on port \texttt{11434}, pull \texttt{qwen2.5:3b}, and click \texttt{[Ollama]} in Unity's AI Commander Panel (or set \texttt{LLM\_PROVIDER=ollama} in \texttt{.env}):
+\begin{lstlisting}
+ollama serve
+ollama pull qwen2.5:3b
+\end{lstlisting}
+
+\textbf{4) Unity 6 \& Photon PUN 2 Setup:}
+Open \texttt{UnityRTS/} in Unity 6, paste your Photon PUN App ID in \textit{Window $\rightarrow$ Photon Unity Networking $\rightarrow$ PUN Wizard} (stored in gitignored \texttt{PhotonServerSettings.asset}), and run \textit{Tools $\rightarrow$ CSE377 RTS $\rightarrow$ Build Complete RTS Scene} (and \textit{Build Windows (.exe)} for the desktop build).
+
+\section*{Appendix B: Selected Core C\# Implementation Listings}
+\textbf{1) Fog-of-War Filtering (\texttt{VisibilityService.cs}):}
+\begin{lstlisting}
+// Only enemy units inside player vision radius are included:
+foreach (var u in mgr.AllUnits) {
+  if (u == null || u.ownerSlot == playerSlot) continue;
+  if (!IsPointVisibleToPlayer(u.transform.position, playerSlot))
+    continue; // Hidden enemy strictly stripped before AI Gateway
+  string zone = RTSDefinitions.ClassifyZone(u.transform.position);
+  // Group visible enemies by (type, zone) into AiSafeSnapshot
+}
+\end{lstlisting}
+
+\textbf{2) Deterministic Gameplay Validator (\texttt{GameActionValidator.cs}):}
+\begin{lstlisting}
+if (!AllowedActionTypes.Contains(action.action_type))
+  return ValidationResult.Fail("Unknown action type");
+if (action.action_type == "TRAIN_UNIT") {
+  if (action.count < 1 || action.count > 20)
+    return ValidationResult.Fail("Invalid unit count");
+  if (!state.OwnedBuildings.Contains(spec.RequiredBuilding))
+    return ValidationResult.Fail("Required building missing");
+  if (state.Wood < needW || state.Food < needF || state.Gold < needG)
+    return ValidationResult.Fail("Insufficient resources");
+  if (state.Population + needP > state.PopulationCap)
+    return ValidationResult.Fail("Population cap exceeded");
+}
+\end{lstlisting}
+
+\textbf{3) Master Client Authoritative Photon PUN 2 RPC (\texttt{RTSGameManager.cs}):}
+\begin{lstlisting}
+public ValidationResult ExecuteApprovedAiPlan(RTSActionPlan plan) {
+  var check = GameActionValidator.ValidatePlan(
+      plan, BuildValidationState(LocalPlayerSlot));
+  if (!check.IsValid) return check;
+  foreach (var act in plan.actions) {
+    if (act.action_type == "TRAIN_UNIT")
+      RequestTrainUnit(act.unit_type, act.count); // RPC -> MasterClient
+    else if (act.action_type == "MOVE_GROUP")
+      RequestMoveGroup(act.target_zone);          // RPC -> MasterClient
+  }
+  return ValidationResult.Ok();
+}
+\end{lstlisting}
+
+\textbf{Sample Tool-Call Audit Log (\texttt{tool\_calls.jsonl}):}
+\begin{lstlisting}
+{"timestamp":"2026-11-30T17:21:55Z","match_session":"demo-session-01",
+ "tool":"get_visible_enemies","arguments":{},"duration_ms":13.76,
+ "status":"OK","result_count":1}
 \end{lstlisting}
 
 \end{document}
