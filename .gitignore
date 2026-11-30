@@ -18,6 +18,10 @@ venv/
 ai/rag/index/*
 !ai/rag/index/.gitkeep
 
+# MCP runtime session state & logs
+ai/mcp-server/.active_session.json
+ai/mcp-server/logs/
+
 # Unity
 UnityRTS/[Ll]ibrary/
 UnityRTS/[Tt]emp/
